@@ -1,34 +1,13 @@
 import http from "node:http";
 
 import { createTraeAutomationDriver, TraeAutomationDriver } from "./trae-dom-driver.js";
-import { normalizeAutomationError } from "./trae-automation-errors.js";
-import { createSessionStore, SessionStore, SessionPublic, Session, DEFAULT_STATE_DIR } from "./trae-automation-session-store.js";
-
-class ApiError extends Error {
-  code: string;
-  statusCode: number;
-  details: Record<string, unknown>;
-
-  constructor(code: string, message: string, statusCode: number, details: Record<string, unknown> = {}) {
-    super(message);
-    this.name = "ApiError";
-    this.code = code;
-    this.statusCode = statusCode;
-    this.details = details;
-  }
-}
+import { normalizeAutomationError, isTimeoutError, ApiError } from "@forgeflow/automation-gateway-core/errors.js";
+import { createSessionStore, SessionStore, DEFAULT_STATE_DIR } from "@forgeflow/automation-gateway-core/session-store.js";
+import { parseDiscoveryFromQuery, readJsonBody as coreReadJsonBody } from "@forgeflow/automation-gateway-core/gateway.js";
 
 function writeJson(res: http.ServerResponse, statusCode: number, payload: unknown): void {
   res.writeHead(statusCode, { "content-type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(payload));
-}
-
-function writeSuccess(res: http.ServerResponse, statusCode: number, data: unknown): void {
-  writeJson(res, statusCode, {
-    success: true,
-    code: "OK",
-    data,
-  });
 }
 
 function writeError(res: http.ServerResponse, error: unknown): void {
@@ -48,63 +27,8 @@ function writeError(res: http.ServerResponse, error: unknown): void {
   });
 }
 
-function isTimeoutError(error: unknown): boolean {
-  if (!error) {
-    return false;
-  }
-
-  if ((error as { code?: string }).code === "AUTOMATION_RESPONSE_TIMEOUT") {
-    return true;
-  }
-
-  const message = error instanceof Error ? error.message : String((error as { message?: string })?.message || "");
-  return /request timeout/i.test(message)
-    || /timed out waiting for trae to finish responding/i.test(message);
-}
-
-function parseDiscoveryFromQuery(query: Record<string, string> = {}): Record<string, unknown> | null {
-  const titleContains = String(query.title_contains || "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-  const urlContains = String(query.url_contains || "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-
-  const discovery: Record<string, unknown> = {};
-  if (titleContains.length > 0) {
-    discovery.titleContains = titleContains;
-  }
-  if (urlContains.length > 0) {
-    discovery.urlContains = urlContains;
-  }
-  return Object.keys(discovery).length > 0 ? discovery : null;
-}
-
-async function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    let body = "";
-    req.on("data", (chunk) => {
-      body += chunk.toString("utf8");
-    });
-    req.on("end", () => {
-      if (!body.trim()) {
-        resolve({});
-        return;
-      }
-      try {
-        resolve(JSON.parse(body));
-      } catch {
-        reject(new ApiError("INVALID_JSON", "Request body is not valid JSON", 400));
-      }
-    });
-    req.on("error", (error) => {
-      reject(new ApiError("READ_BODY_FAILED", "Failed to read request body", 400, {
-        message: error.message,
-      }));
-    });
-  });
+function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  return coreReadJsonBody(req as any) as Promise<Record<string, unknown>>;
 }
 
 export interface HandleTraeAutomationHttpRequestInput {
@@ -167,6 +91,29 @@ export async function handleTraeAutomationHttpRequest(input: HandleTraeAutomatio
     };
   }
 
+  if (method === "POST" && pathname.startsWith("/v1/sessions/") && pathname.endsWith("/release")) {
+    const sessionId = pathname.slice("/v1/sessions/".length, -"/release".length);
+    if (!sessionId) {
+      throw new ApiError("INVALID_REQUEST", "sessionId is required", 400);
+    }
+    if (!sessionStore) {
+      throw new ApiError("SESSION_STORE_NOT_CONFIGURED", "Session store is not configured", 500);
+    }
+
+    const released = sessionStore.release(sessionId);
+    return {
+      status: 200,
+      json: {
+        success: true,
+        code: "OK",
+        data: {
+          sessionId,
+          released,
+        },
+      },
+    };
+  }
+
   if (method === "POST" && pathname === "/v1/sessions/prepare") {
     try {
       const bodyObj = body as Record<string, unknown>;
@@ -180,6 +127,10 @@ export async function handleTraeAutomationHttpRequest(input: HandleTraeAutomatio
       }
 
       const result = await automationDriver.prepareSession(bodyObj);
+
+      if (sessionStore && sessionId) {
+        sessionStore.markRunning(sessionId);
+      }
 
       return {
         status: 200,
@@ -214,7 +165,7 @@ export async function handleTraeAutomationHttpRequest(input: HandleTraeAutomatio
     }
 
     const sessionId = bodyObj.sessionId as string || null;
-    let session: Session | null = null;
+    let session: ReturnType<typeof sessionStore.getInternal> | null = null;
 
     if (sessionStore && sessionId) {
       session = sessionStore.getInternal(sessionId);
