@@ -138,7 +138,11 @@ node scripts/run-dispatcher-server.js \
 调用方连通性检查示例：
 
 ```bash
+# 不需要认证的 endpoint
 curl -s http://127.0.0.1:8787/health
+
+# 需要认证的 endpoint（需先设置环境变量）
+export DISPATCHER_API_TOKEN="your-secret-token"
 curl -s -H "Authorization: Bearer ${DISPATCHER_API_TOKEN}" \
   http://127.0.0.1:8787/api/dashboard/snapshot
 ```
