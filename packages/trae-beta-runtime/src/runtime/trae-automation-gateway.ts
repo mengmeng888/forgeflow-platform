@@ -1,7 +1,7 @@
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 
-import { normalizeAutomationError } from "./trae-automation-errors.js";
-import { DEFAULT_STATE_DIR, createSessionStore, type SessionStore } from "./trae-automation-session-store.js";
+import { normalizeAutomationError } from "@tingrudeng/automation-gateway-core";
+import { DEFAULT_STATE_DIR, createSessionStore, type SessionStore } from "@tingrudeng/automation-gateway-core";
 import { createTraeAutomationDriver } from "./trae-dom-driver.js";
 
 interface DiscoveryHints {

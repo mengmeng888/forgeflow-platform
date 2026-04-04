@@ -1,0 +1,41 @@
+{
+  "name": "@tingrudeng/automation-gateway-core",
+  "description": "Shared core for Trae automation gateway implementations",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./trae-automation-errors": {
+      "types": "./dist/trae-automation-errors.d.ts",
+      "default": "./dist/trae-automation-errors.js"
+    },
+    "./trae-automation-session-store": {
+      "types": "./dist/trae-automation-session-store.d.ts",
+      "default": "./dist/trae-automation-session-store.js"
+    },
+    "./trae-automation-gateway": {
+      "types": "./dist/trae-automation-gateway.d.ts",
+      "default": "./dist/trae-automation-gateway.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
